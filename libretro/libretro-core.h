@@ -23,7 +23,9 @@
 
 extern void reset_drawing(void);
 extern void print_statusbar(void);
-extern unsigned int statusbar_message_timer;
+extern uint8_t statusbar_message_timer;
+extern uint8_t opt_statusbar;
+extern void statusbar_message_show(signed char icon, const char *format, ...);
 extern bool retro_message;
 extern char retro_message_msg[1024];
 extern void set_variable(const char* key, const char* value);
@@ -123,8 +125,10 @@ enum EMU_CONFIG
 {
    EMU_CONFIG_A500 = 0,
    EMU_CONFIG_A500OG,
+   EMU_CONFIG_A500ECS,
    EMU_CONFIG_A500PLUS,
    EMU_CONFIG_A600,
+   EMU_CONFIG_A600OG,
    EMU_CONFIG_A1200,
    EMU_CONFIG_A1200OG,
    EMU_CONFIG_A2000,
@@ -262,6 +266,7 @@ struct puae_core_option_info
 #define PUAE_VIDEO_1x1          0x10
 #define PUAE_VIDEO_DOUBLELINE   0x20
 #define PUAE_VIDEO_QUADLINE     0x40
+#define PUAE_VIDEO_NTSCAUTO     0x80
 
 #define PUAE_VIDEO_PAL_LO       PUAE_VIDEO_PAL
 #define PUAE_VIDEO_PAL_HI       PUAE_VIDEO_PAL|PUAE_VIDEO_HIRES
@@ -295,6 +300,7 @@ struct puae_core_option_info
 
 extern unsigned short int retro_bmp[RETRO_BMP_SIZE];
 extern uint8_t pix_bytes;
+extern uint8_t width_multiplier;
 extern unsigned short int retrow;
 extern unsigned short int retroh;
 extern unsigned short int retrow_crop;

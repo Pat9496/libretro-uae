@@ -4,7 +4,10 @@ PLATFLAGS :=
 SOURCES_C :=
 EXEEXT    :=
 TARGET_NAME := puae
-SILENT    := 0
+
+ifneq ($(SILENT),1)
+    E := 1
+endif
 
 ifeq ($(platform),)
 platform = unix
@@ -184,6 +187,22 @@ else ifeq ($(platform), libnx)
    STATIC_LINKING=1
    STATIC_LINKING_LINK=1
 
+# Nintendo Switch 2 (libounce)
+else ifeq ($(platform), libounce)
+   include $(DEVKITPRO)/libounce/switch2_rules
+   TARGET := $(TARGET_NAME)_libretro_$(platform).elf
+   TARGET_NRO := $(TARGET:.elf=.nro)
+
+   # CPPFLAGS is from toolchain
+   CFLAGS += -O3 $(CPPFLAGS)
+   CFLAGS += -DHAVE_LIBNX -DCPU_AARCH64
+
+   CXXFLAGS += $(CFLAGS)
+
+   fpic = -fPIC
+   LDFLAGS += -shared
+   LDFLAGS += -Wl,-soname,$(TARGET_NRO)
+
 # Vita
 else ifeq ($(platform), vita)
    TARGET := $(TARGET_NAME)_libretro_vita.a
@@ -349,7 +368,11 @@ info:
 
 all: $(TARGET)
 
--include $(OBJECTS:.o=.d))
+ifeq ($(platform), libounce)
+all: $(TARGET_NRO)
+endif
+
+-include $(OBJECTS:.o=.d)
 
 $(TARGET): $(OBJECTS)
 ifeq ($(STATIC_LINKING_LINK),1)
@@ -360,34 +383,28 @@ endif
 
 $(OBJDIR)/%.o: %.c
 	@mkdir -p $(dir $@)
-	@if [ $(SILENT) -ne 1 ]; then\
-		$(if $@, $(shell echo echo CC $<),);\
-	fi
+	@$(if $(E), $(shell echo echo CC $<),)
 	$(CC) $(fpic) $(CFLAGS) $(PLATFLAGS) $(INCDIRS) -c -o $@ $<
 
 $(OBJDIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
-	@if [ $(SILENT) -ne 1 ]; then\
-		$(if $@, $(shell echo echo CXX $<),);\
-	fi
+	@$(if $(E), $(shell echo echo CXX $<),)
 	$(CXX) $(fpic) $(CXXFLAGS) $(PLATFLAGS) $(INCDIRS) -c -o $@ $<
 
 $(OBJDIR)/%.o: %.S
 	@mkdir -p $(dir $@)
-	@if [ $(SILENT) -ne 1 ]; then\
-		$(if $@, $(shell echo echo CC_AS $<),);\
-	fi
+	@$(if $(E), $(shell echo echo CC_AS $<),)
 	$(CC_AS) $(CFLAGS) -c $^ -o $@
 
 clean:
 	rm -rf $(OBJDIR)
-	rm -f $(TARGET)
+	rm -f $(TARGET) $(TARGET_NRO)
 
 objectclean:
 	rm -rf $(OBJDIR)
 
 targetclean:
-	rm -f $(TARGET)
+	rm -f $(TARGET) $(TARGET_NRO)
 
 ### generators ###
 gen:

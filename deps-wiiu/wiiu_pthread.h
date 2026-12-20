@@ -30,12 +30,26 @@
 #include <malloc.h>
 #define STACKSIZE (8 * 1024)
 
+/*
+ * Current devkitPPC already provides the pthread types - uncomment code
+ * below if older toolchain:
+ *
+ *   pthread_t
+ *   pthread_mutex_t
+ *   pthread_mutexattr_t
+ *   pthread_attr_t
+ *   pthread_cond_t
+ *   pthread_condattr_t
+*/
+
+/*
 typedef OSThread* pthread_t;
 typedef OSMutex* pthread_mutex_t;
 typedef void* pthread_mutexattr_t;
 typedef int pthread_attr_t;
 typedef OSCondition* pthread_cond_t;
 typedef OSCondition* pthread_condattr_t;
+*/
 
 static INLINE int pthread_create(pthread_t *thread,
       const pthread_attr_t *attr, void *(*start_routine)(void*), void *arg)
@@ -102,12 +116,13 @@ static INLINE int pthread_detach(pthread_t thread)
 
 static INLINE int pthread_join(pthread_t thread, void **retval)
 {
+   OSThread *t = (OSThread *)thread;
    (void)retval;
    bool ret = OSJoinThread(thread, NULL);
    if(ret == true)
    {
-      free(thread->stackEnd);
-      free(thread);
+      free(t->stackEnd);
+      free(t);
    }
    return (ret == true) ? 0 : -1;
 }

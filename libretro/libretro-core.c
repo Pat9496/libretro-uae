@@ -2,10 +2,9 @@
 #include "libretro-core.h"
 #include "libretro-mapper.h"
 #include "libretro-graph.h"
+#include "libretro-vkbd.h"
 
 #include "retrodep/WHDLoad_files.zip.c"
-#include "retrodep/WHDLoad_hdf.gz.c"
-#include "retrodep/WHDSaves_hdf.gz.c"
 #include "retrodep/WHDLoad_prefs.gz.c"
 
 #include "sysdeps.h"
@@ -128,11 +127,12 @@ bool opt_use_whdload_buttonwait = true;
 uint8_t opt_use_boot_hd = 0;
 bool opt_shared_nvram = false;
 bool opt_cd_startup_delayed_insert = false;
-int opt_statusbar = 0;
-int opt_statusbar_position = 0;
-int opt_statusbar_position_old = 0;
-int opt_statusbar_position_offset = 0;
-unsigned int opt_vkbd_theme = 0;
+uint8_t opt_statusbar = 0;
+int statusbar_position = 0;
+int statusbar_position_old = 0;
+int statusbar_position_offset = 0;
+uint8_t opt_vkbd_mode = 0;
+uint8_t opt_vkbd_theme = 0;
 libretro_graph_alpha_t opt_vkbd_alpha = GRAPH_ALPHA_75;
 libretro_graph_alpha_t opt_vkbd_dim_alpha = GRAPH_ALPHA_25;
 bool opt_keyrah_keypad = false;
@@ -154,6 +154,7 @@ extern uae_u32 natmem_size;
 #endif
 
 char full_path[RETRO_PATH_MAX] = {0};
+char info_path[RETRO_PATH_MAX] = {0};
 static char *uae_argv[] = { "puae" };
 static int restart_pending = 0;
 static struct puae_core_option_info puae_carts[RETRO_NUM_CORE_OPTION_VALUES_MAX] = {0};
@@ -195,11 +196,11 @@ bool request_reset_drawing = false;
 bool request_reset_soft = false;
 bool request_reset_hard = false;
 static unsigned char request_init_custom_timer = 0;
-unsigned char crop_id = 0;
-unsigned char opt_crop_id = 0;
-unsigned char crop_mode_id = 0;
+uint8_t crop_id = 0;
+uint8_t opt_crop_id = 0;
+static uint8_t crop_mode_id = 0;
 static bool crop_delay = true;
-unsigned char width_multiplier = 1;
+uint8_t width_multiplier = 1;
 
 static int opt_vertical_offset = 0;
 static bool opt_vertical_offset_auto = true;
@@ -832,7 +833,9 @@ static void retro_set_core_options()
             { "auto", "Automatic" },
             { "A500OG", "A500 (v1.3, 0.5M Chip)" },
             { "A500", "A500 (v1.3, 0.5M Chip + 0.5M Slow)" },
+            { "A500ECS", "A500 (v1.3, 1.0M Chip)" },
             { "A500PLUS", "A500+ (v2.04, 1M Chip)" },
+            { "A600OG", "A600 (v3.1, 2M Chip)" },
             { "A600", "A600 (v3.1, 2M Chip + 8M Fast)" },
             { "A1200OG", "A1200 (v3.1, 2M Chip)" },
             { "A1200", "A1200 (v3.1, 2M Chip + 8M Fast)" },
@@ -871,7 +874,9 @@ static void retro_set_core_options()
          {
             { "A500OG", "A500 (v1.3, 0.5M Chip)" },
             { "A500", "A500 (v1.3, 0.5M Chip + 0.5M Slow)" },
+            { "A500ECS", "A500 (v1.3, 1.0M Chip)" },
             { "A500PLUS", "A500+ (v2.04, 1M Chip)" },
+            { "A600OG", "A600 (v3.1, 2M Chip)" },
             { "A600", "A600 (v3.1, 2M Chip + 8M Fast)" },
             { "A1200OG", "A1200 (v3.1, 2M Chip)" },
             { "A1200", "A1200 (v3.1, 2M Chip + 8M Fast)" },
@@ -891,6 +896,7 @@ static void retro_set_core_options()
          NULL,
          "system",
          {
+            { "A600OG", "A600 (v3.1, 2M Chip)" },
             { "A600", "A600 (v3.1, 2M Chip + 8M Fast)" },
             { "A1200OG", "A1200 (v3.1, 2M Chip)" },
             { "A1200", "A1200 (v3.1, 2M Chip + 8M Fast)" },
@@ -920,7 +926,7 @@ static void retro_set_core_options()
          "puae_kickstart",
          "System > Kickstart ROM",
          "Kickstart ROM",
-         "Kickstart ROMs are searched from 'system'.\nCore restart required.",
+         "Kickstart ROMs are searched from 'system'.\nCore reset required.",
          NULL,
          "system",
          {
@@ -933,7 +939,7 @@ static void retro_set_core_options()
          "puae_chipmem_size",
          "System > Chip RAM",
          "Chip RAM",
-         "'Automatic' defaults to the current preset model.\nCore restart required.",
+         "'Automatic' defaults to the current preset model.\nCore reset required.",
          NULL,
          "system",
          {
@@ -950,7 +956,7 @@ static void retro_set_core_options()
          "puae_bogomem_size",
          "System > Slow RAM",
          "Slow RAM",
-         "'Automatic' defaults to the current preset model.\nCore restart required.",
+         "'Automatic' defaults to the current preset model.\nCore reset required.",
          NULL,
          "system",
          {
@@ -968,7 +974,7 @@ static void retro_set_core_options()
          "puae_fastmem_size",
          "System > Z2 Fast RAM",
          "Z2 Fast RAM",
-         "'Automatic' defaults to the current preset model.\nCore restart required.",
+         "'Automatic' defaults to the current preset model.\nCore reset required.",
          NULL,
          "system",
          {
@@ -986,7 +992,7 @@ static void retro_set_core_options()
          "puae_z3mem_size",
          "System > Z3 Fast RAM",
          "Z3 Fast RAM",
-         "'Automatic' defaults to the current preset model.\nCore restart required.",
+         "'Automatic' defaults to the current preset model.\nCore reset required.",
          NULL,
          "system",
          {
@@ -1010,7 +1016,7 @@ static void retro_set_core_options()
          "puae_cpu_model",
          "System > CPU Model",
          "CPU Model",
-         "'Automatic' defaults to the current preset model.\nCore restart required.",
+         "'Automatic' defaults to the current preset model.\nCore reset required.",
          NULL,
          "system",
          {
@@ -1029,7 +1035,7 @@ static void retro_set_core_options()
          "puae_fpu_model",
          "System > FPU Model",
          "FPU Model",
-         "'Automatic' defaults to the current preset model.\nCore restart required.",
+         "'Automatic' defaults to the current preset model.\nCore reset required.",
          NULL,
          "system",
          {
@@ -1115,6 +1121,37 @@ static void retro_set_core_options()
 #endif
       },
       {
+         "puae_immediate_blits",
+         "System > Immediate/Waiting Blits",
+         "Immediate/Waiting Blits",
+         "- 'Immediate Blitter': Faster but less compatible blitter emulation.\n- 'Wait for Blitter': Compatibility hack for programs that don't wait for the blitter correctly.",
+         NULL,
+         "system",
+         {
+            { "false", "disabled" },
+            { "immediate", "Immediate Blitter" },
+            { "waiting", "Wait for Blitter" },
+            { NULL, NULL },
+         },
+         "waiting"
+      },
+      {
+         "puae_collision_level",
+         "System > Collision Level",
+         "Collision Level",
+         "'Sprites and Playfields' is recommended.",
+         NULL,
+         "system",
+         {
+            { "none", "None" },
+            { "sprites", "Sprites only" },
+            { "playfields", "Sprites and Playfields" },
+            { "full", "Full" },
+            { NULL, NULL },
+         },
+         "playfields"
+      },
+      {
          "puae_autoloadfastforward",
          "Media > Automatic Load Fast-Forward",
          "Automatic Load Fast-Forward",
@@ -1152,7 +1189,7 @@ static void retro_set_core_options()
          "puae_floppy_multidrive",
          "Media > Floppy MultiDrive",
          "Floppy MultiDrive",
-         "Insert each disk in different drives. Can be forced with '(MD)' file path tag. Maximum is 4 disks due to external drive limit! Not all games support external drives!\nCore restart required.",
+         "Insert each disk in different drives. Can be forced with '(MD)' file path tag. Maximum is 4 disks due to external drive limit! Not all games support external drives!\nCore reset required.",
          NULL,
          "media",
          {
@@ -1236,22 +1273,21 @@ static void retro_set_core_options()
          "puae_use_whdload",
          "Media > WHDLoad Support",
          "WHDLoad Support",
-         "Enable launching pre-installed WHDLoad installs. Creates a helper boot image for loading content and an empty image for saving. Legacy 'HDFs' mode is not recommended!\nCore restart required.\n- 'Files' creates data in directories\n- 'HDFs' creates data in images\n- 'OFF' boots hard drive images directly",
+         "Enable pre-installed WHDLoad content launching with helper directory filesystems for booting and saving.\nCore reset required.",
          NULL,
          "media",
          {
             { "disabled", NULL },
-            { "files", "Files" },
-            { "hdfs", "HDFs" },
+            { "enabled", NULL },
             { NULL, NULL },
          },
-         "files"
+         "enabled"
       },
       {
          "puae_use_whdload_theme",
          "Media > WHDLoad Theme",
          "WHDLoad Theme",
-         "AmigaOS 'system-configuration' color prefs in WHDLoad helper image. Available only with 'Files' mode.\nCore restart required.\n- 'Default' = Black/White/DarkGray/LightGray\n- 'Native' = Gray/Black/White/LightBlue",
+         "AmigaOS 'system-configuration' color prefs in WHDLoad helper image. Available only with 'Files' mode.\nCore reset required.\n- 'Default' = Black/White/DarkGray/LightGray\n- 'Native' = Gray/Black/White/LightBlue",
          NULL,
          "media",
          {
@@ -1265,7 +1301,7 @@ static void retro_set_core_options()
          "puae_use_whdload_prefs",
          "Media > WHDLoad Splash Screen",
          "WHDLoad Splash Screen",
-         "Space/Enter/Fire works as WHDLoad Start-button. Core restart required.\nOverride with buttons while booting:\n- 'Config': Hold 2nd fire / Blue\n- 'Splash': Hold LMB\n- 'Config + Splash': Hold RMB\n- ReadMe + MkCustom: Hold Red+Blue",
+         "Space/Enter/Fire works as WHDLoad Start-button. Core reset required.\nOverride with buttons while booting:\n- 'Config': Hold 2nd fire / Blue\n- 'Splash': Hold LMB\n- 'Config + Splash': Hold RMB\n- ReadMe + MkCustom: Hold Red+Blue",
          NULL,
          "media",
          {
@@ -1281,7 +1317,7 @@ static void retro_set_core_options()
          "puae_use_whdload_buttonwait",
          "Media > WHDLoad ButtonWait",
          "WHDLoad ButtonWait",
-         "Wait for a button press on internal loading sections if the slave supports it.\nCore restart required.",
+         "Wait for a button press on internal loading sections if the slave supports it.\nCore reset required.",
          NULL,
          "media",
          {
@@ -1295,7 +1331,7 @@ static void retro_set_core_options()
          "puae_use_whdload_nowritecache",
          "Media > WHDLoad NoWriteCache",
          "WHDLoad NoWriteCache",
-         "Write cache requires running the core a few frames after closing content to trigger WHDLoad quit and flush cache to disk.\nQuitKey = '$2b' = '#' = 'LCtrl + Backslash'.\nCore restart required.",
+         "Write cache requires running the core a few frames after closing content to trigger WHDLoad quit and flush cache to disk.\nQuitKey = '$2b' = '#' = 'LCtrl + Backslash'.\nCore reset required.",
          NULL,
          "media",
          {
@@ -1309,7 +1345,7 @@ static void retro_set_core_options()
          "puae_use_boot_hd",
          "Media > Global Boot HD",
          "Global Boot HD",
-         "Attach a hard disk meant for Workbench, not for WHDLoad! Enabling forces a model with HD interface. Changing HDF size will not replace or edit the existing HDF.\nCore restart required.",
+         "Attach a hard disk for Workbench, not for WHDLoad! Enabling forces HD interface model. CD launch enables AmigaCD mode. HDF size change will not alter existing HDFs.\nCore restart required.",
          NULL,
          "media",
          {
@@ -1356,7 +1392,7 @@ static void retro_set_core_options()
          "puae_video_allow_hz_change",
          "Video > Allow Hz Change",
          "Allow Hz Change",
-         "Let Amiga decide the exact refresh rate when interlace mode or PAL/NTSC changes. 'Locked' changes only when video standard changes.\nCore restart required.",
+         "Let Amiga decide the exact refresh rate when interlace mode or PAL/NTSC changes. 'Locked' changes only when video standard changes.\nCore reset required.",
          NULL,
          "video",
          {
@@ -1387,11 +1423,12 @@ static void retro_set_core_options()
          "puae_video_aspect",
          "Video > Pixel Aspect Ratio",
          "Pixel Aspect Ratio",
-         "Hotkey toggling disables this option until core restart.\n- 'PAL': 26/25 = 1.04\n- 'NTSC': 43/50 = 0.86",
+         "'Automatic' follows video standard, 'Automatic NTSC' prefers NTSC ratio when cropped height is under PAL height.\nHotkey toggling disables this option until core restart.\n- 'PAL': 26/25 = 1.04\n- 'NTSC': 43/50 = 0.86",
          NULL,
          "video",
          {
             { "auto", "Automatic" },
+            { "NTSC auto", "Automatic NTSC" },
             { "PAL", NULL },
             { "NTSC", NULL },
             { "1:1", NULL },
@@ -1513,37 +1550,6 @@ static void retro_set_core_options()
          "auto"
       },
       {
-         "puae_immediate_blits",
-         "Video > Immediate/Waiting Blits",
-         "Immediate/Waiting Blits",
-         "- 'Immediate Blitter': Faster but less compatible blitter emulation.\n- 'Wait for Blitter': Compatibility hack for programs that don't wait for the blitter correctly.",
-         NULL,
-         "video",
-         {
-            { "false", "disabled" },
-            { "immediate", "Immediate Blitter" },
-            { "waiting", "Wait for Blitter" },
-            { NULL, NULL },
-         },
-         "waiting"
-      },
-      {
-         "puae_collision_level",
-         "Video > Collision Level",
-         "Collision Level",
-         "'Sprites and Playfields' is recommended.",
-         NULL,
-         "video",
-         {
-            { "none", "None" },
-            { "sprites", "Sprites only" },
-            { "playfields", "Sprites and Playfields" },
-            { "full", "Full" },
-            { NULL, NULL },
-         },
-         "playfields"
-      },
-      {
          "puae_gfx_flickerfixer",
          "Video > Remove Interlace Artifacts",
          "Remove Interlace Artifacts",
@@ -1612,6 +1618,21 @@ static void retro_set_core_options()
 #else
          "24bit"
 #endif
+      },
+      {
+         "puae_vkbd_mode",
+         "OSD > Virtual KBD Mode",
+         "Virtual KBD Mode",
+         "Keyboard location can be moved by pressing D-Pad while holding RetroPad A.",
+         NULL,
+         "osd",
+         {
+            { "full", "Full" },
+            { "bottom", "Bottom" },
+            { "top", "Top" },
+            { NULL, NULL },
+         },
+         "full"
       },
       {
          "puae_vkbd_theme",
@@ -2212,7 +2233,7 @@ static void retro_set_core_options()
          "puae_mapper_a",
          "RetroPad > A",
          "A",
-         "Unmapped defaults to 2nd fire button.\nVKBD: Toggle transparency. Remapping to non-keyboard keys overrides VKBD function!",
+         "Unmapped defaults to 2nd fire button.\nVKBD: Toggle transparency. Hold+D-Pad: Move location. Remapping to non-keyboard keys overrides VKBD function!",
          NULL,
          "retropad",
          {{ NULL, NULL }},
@@ -2222,7 +2243,7 @@ static void retro_set_core_options()
          "puae_mapper_y",
          "RetroPad > Y",
          "Y",
-         "VKBD: Toggle 'CapsLock'. Remapping to non-keyboard keys overrides VKBD function!",
+         "VKBD: Toggle 'CapsLock'. Long press: Quick mapping. Longer press: Clear mapping. Remapping to non-keyboard keys overrides VKBD function!",
          NULL,
          "retropad",
          {{ NULL, NULL }},
@@ -2641,19 +2662,20 @@ static void retro_set_core_options()
          /* Scan system directory for Kickstarts */
          if (path_is_directory(retro_system_directory))
          {
-            DIR *dir;
-            struct dirent *dirp;
+            RDIR *dir;
+            dir = retro_opendir(retro_system_directory);
 
-            dir = opendir(retro_system_directory);
-            while ((dirp = readdir(dir)) != NULL && j < RETRO_NUM_CORE_OPTION_VALUES_MAX - 1)
+            while (retro_readdir(dir) && j < RETRO_NUM_CORE_OPTION_VALUES_MAX - 1)
             {
-               if (  strstartswith(dirp->d_name, "kick")
-                  || strstartswith(dirp->d_name, "amiga-os")
-                  || strstartswith(dirp->d_name, "KS ROM")
+               const char *name = retro_dirent_get_name(dir);
+
+               if (  strstartswith(name, "kick")
+                  || strstartswith(name, "amiga-os")
+                  || strstartswith(name, "KS ROM")
                   )
                {
                   char value[RETRO_PATH_MAX] = {0};
-                  snprintf(value, sizeof(value), "%s", dirp->d_name);
+                  snprintf(value, sizeof(value), "%s", name);
 
                   puae_kickstarts[j].value = strdup(value);
 
@@ -2664,7 +2686,7 @@ static void retro_set_core_options()
                puae_kickstarts[j].value = NULL;
                puae_kickstarts[j].label = NULL;
             }
-            closedir(dir);
+            retro_closedir(dir);
          }
 
          option_defs_us[i].values[j].value = NULL;
@@ -2680,18 +2702,20 @@ static void retro_set_core_options()
          /* Scan system data directory for cartridges */
          if (path_is_directory(retro_system_data_directory))
          {
-            DIR *dir;
-            struct dirent *dirp;
+            RDIR *dir;
+            dir = retro_opendir(retro_system_data_directory);
 
-            dir = opendir(retro_system_data_directory);
-            while ((dirp = readdir(dir)) != NULL && j < RETRO_NUM_CORE_OPTION_VALUES_MAX - 1)
+            while (retro_readdir(dir) && j < RETRO_NUM_CORE_OPTION_VALUES_MAX - 1)
             {
-               if (strendswith(dirp->d_name, "rom"))
+               const char *name = retro_dirent_get_name(dir);
+
+               if (strendswith(name, "rom"))
                {
                   char value[RETRO_PATH_MAX] = {0};
                   char label[128]            = {0};
-                  snprintf(value, sizeof(value), "%s", dirp->d_name);
-                  snprintf(label, sizeof(label), "%s", path_remove_extension(dirp->d_name));
+                  snprintf(value, sizeof(value), "%s", name);
+                  snprintf(label, sizeof(label), "%s", name);
+                  path_remove_extension(label);
 
                   puae_carts[j].value = strdup(value);
                   puae_carts[j].label = strdup(label);
@@ -2704,7 +2728,7 @@ static void retro_set_core_options()
                puae_carts[j].value = NULL;
                puae_carts[j].label = NULL;
             }
-            closedir(dir);
+            retro_closedir(dir);
          }
 
          option_defs_us[i].values[j].value = NULL;
@@ -3066,7 +3090,7 @@ static void retro_set_options_display(void)
 {
    struct retro_core_option_display option_display;
 
-   option_display.visible = (crop_id == CROP_AUTO);
+   option_display.visible = (opt_crop_id == CROP_AUTO);
    option_display.key = "puae_crop_delay";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
@@ -3483,10 +3507,11 @@ static void update_variables(void)
    {
       int video_config_aspect_prev = video_config_aspect;
 
-      if      (!strcmp(var.value, "PAL"))  video_config_aspect = PUAE_VIDEO_PAL;
-      else if (!strcmp(var.value, "NTSC")) video_config_aspect = PUAE_VIDEO_NTSC;
-      else if (!strcmp(var.value, "1:1"))  video_config_aspect = PUAE_VIDEO_1x1;
-      else                                 video_config_aspect = 0;
+      if      (!strcmp(var.value, "PAL"))       video_config_aspect = PUAE_VIDEO_PAL;
+      else if (!strcmp(var.value, "NTSC"))      video_config_aspect = PUAE_VIDEO_NTSC;
+      else if (!strcmp(var.value, "NTSC auto")) video_config_aspect = PUAE_VIDEO_NTSCAUTO;
+      else if (!strcmp(var.value, "1:1"))       video_config_aspect = PUAE_VIDEO_1x1;
+      else                                      video_config_aspect = 0;
 
       /* Revert if aspect ratio is locked */
       if (opt_aspect_ratio_locked)
@@ -3638,56 +3663,28 @@ static void update_variables(void)
          request_init_custom_timer = 2;
    }
 
-   GET_VAR("statusbar")
+
+   GET_VAR("vkbd_mode")
    {
-      opt_statusbar = 0;
+      uint8_t opt_vkbd_mode_prev = opt_vkbd_mode;
 
-      if (strstr(var.value, "top"))
-      {
-         opt_statusbar |= STATUSBAR_TOP;
-         opt_statusbar_position = -1;
-      }
-      else
-      {
-         opt_statusbar |= STATUSBAR_BOTTOM;
-         opt_statusbar_position = 0;
-      }
+      if      (strstr(var.value, "full"))   opt_vkbd_mode = VKBD_MODE_FULL;
+      else if (strstr(var.value, "bottom")) opt_vkbd_mode = VKBD_MODE_BOTTOM;
+      else if (strstr(var.value, "top"))    opt_vkbd_mode = VKBD_MODE_TOP;
 
-      if (strstr(var.value, "basic"))
-         opt_statusbar |= STATUSBAR_BASIC;
-
-      if (strstr(var.value, "minimal"))
-         opt_statusbar |= STATUSBAR_MINIMAL;
-
-      opt_statusbar_position_old = opt_statusbar_position;
-   }
-
-   GET_VAR("statusbar_startup")
-   {
-      if (!libretro_runloop_active)
-      {
-         if (!strcmp(var.value, "enabled"))
-            retro_statusbar = true;
-         else
-            retro_statusbar = false;
-      }
-   }
-
-   GET_VAR("statusbar_messages")
-   {
-      if (!strcmp(var.value, "enabled"))
-         opt_statusbar |= STATUSBAR_MESSAGES;
+      if (opt_vkbd_mode != opt_vkbd_mode_prev)
+         retro_vkbd_mode = opt_vkbd_mode;
    }
 
    GET_VAR("vkbd_theme")
    {
-      if      (strstr(var.value, "auto"))    opt_vkbd_theme = 0;
-      else if (strstr(var.value, "beige"))   opt_vkbd_theme = 1;
-      else if (strstr(var.value, "cd32"))    opt_vkbd_theme = 2;
-      else if (strstr(var.value, "dark"))    opt_vkbd_theme = 3;
-      else if (strstr(var.value, "light"))   opt_vkbd_theme = 4;
+      if      (strstr(var.value, "auto"))    opt_vkbd_theme = VKBD_THEME_AUTO;
+      else if (strstr(var.value, "beige"))   opt_vkbd_theme = VKBD_THEME_BEIGE;
+      else if (strstr(var.value, "cd32"))    opt_vkbd_theme = VKBD_THEME_CD32;
+      else if (strstr(var.value, "light"))   opt_vkbd_theme = VKBD_THEME_LIGHT;
+      else if (strstr(var.value, "dark"))    opt_vkbd_theme = VKBD_THEME_DARK;
 
-      if      (strstr(var.value, "outline")) opt_vkbd_theme |= 0x80;
+      if      (strstr(var.value, "outline")) opt_vkbd_theme |= VKBD_THEME_OUTLINE;
    }
 
    GET_VAR("vkbd_transparency")
@@ -3706,6 +3703,47 @@ static void update_variables(void)
       else if (!strcmp(var.value, "50%"))  opt_vkbd_dim_alpha = GRAPH_ALPHA_50;
       else if (!strcmp(var.value, "75%"))  opt_vkbd_dim_alpha = GRAPH_ALPHA_75;
       else if (!strcmp(var.value, "100%")) opt_vkbd_dim_alpha = GRAPH_ALPHA_100;
+   }
+
+   GET_VAR("statusbar")
+   {
+      opt_statusbar = 0;
+
+      if (strstr(var.value, "top"))
+      {
+         opt_statusbar |= STATUSBAR_TOP;
+         statusbar_position = -1;
+      }
+      else
+      {
+         opt_statusbar |= STATUSBAR_BOTTOM;
+         statusbar_position = 0;
+      }
+
+      if (strstr(var.value, "basic"))
+         opt_statusbar |= STATUSBAR_BASIC;
+
+      if (strstr(var.value, "minimal"))
+         opt_statusbar |= STATUSBAR_MINIMAL;
+
+      statusbar_position_old = statusbar_position;
+   }
+
+   GET_VAR("statusbar_startup")
+   {
+      if (!libretro_runloop_active)
+      {
+         if (!strcmp(var.value, "enabled"))
+            retro_statusbar = true;
+         else
+            retro_statusbar = false;
+      }
+   }
+
+   GET_VAR("statusbar_messages")
+   {
+      if (!strcmp(var.value, "enabled"))
+         opt_statusbar |= STATUSBAR_MESSAGES;
    }
 
    GET_VAR("chipmem_size")
@@ -4355,17 +4393,20 @@ static void update_variables(void)
 
    GET_VAR("crop")
    {
-      if      (!strcmp(var.value, "disabled")) crop_id = CROP_NONE;
-      else if (!strcmp(var.value, "minimum"))  crop_id = CROP_MINIMUM;
-      else if (!strcmp(var.value, "smaller"))  crop_id = CROP_SMALLER;
-      else if (!strcmp(var.value, "small"))    crop_id = CROP_SMALL;
-      else if (!strcmp(var.value, "medium"))   crop_id = CROP_MEDIUM;
-      else if (!strcmp(var.value, "large"))    crop_id = CROP_LARGE;
-      else if (!strcmp(var.value, "larger"))   crop_id = CROP_LARGER;
-      else if (!strcmp(var.value, "maximum"))  crop_id = CROP_MAXIMUM;
-      else if (!strcmp(var.value, "auto"))     crop_id = CROP_AUTO;
+      uint8_t opt_crop_id_prev = opt_crop_id;
 
-      opt_crop_id = crop_id;
+      if      (!strcmp(var.value, "disabled")) opt_crop_id = CROP_NONE;
+      else if (!strcmp(var.value, "minimum"))  opt_crop_id = CROP_MINIMUM;
+      else if (!strcmp(var.value, "smaller"))  opt_crop_id = CROP_SMALLER;
+      else if (!strcmp(var.value, "small"))    opt_crop_id = CROP_SMALL;
+      else if (!strcmp(var.value, "medium"))   opt_crop_id = CROP_MEDIUM;
+      else if (!strcmp(var.value, "large"))    opt_crop_id = CROP_LARGE;
+      else if (!strcmp(var.value, "larger"))   opt_crop_id = CROP_LARGER;
+      else if (!strcmp(var.value, "maximum"))  opt_crop_id = CROP_MAXIMUM;
+      else if (!strcmp(var.value, "auto"))     opt_crop_id = CROP_AUTO;
+
+      if (opt_crop_id != opt_crop_id_prev)
+         crop_id = opt_crop_id;
    }
 
    GET_VAR("crop_mode")
@@ -4421,8 +4462,7 @@ static void update_variables(void)
    GET_VAR("use_whdload")
    {
       if      (!strcmp(var.value, "disabled")) opt_use_whdload = 0;
-      else if (!strcmp(var.value, "files"))    opt_use_whdload = 1;
-      else if (!strcmp(var.value, "hdfs"))     opt_use_whdload = 2;
+      else if (!strcmp(var.value, "enabled"))  opt_use_whdload = 1;
    }
 
    GET_VAR("use_whdload_theme")
@@ -5221,7 +5261,8 @@ float retro_get_aspect_ratio(unsigned int width, unsigned int height, bool pixel
    double ar  = 1;
    double par = 1;
 
-   if (video_config_geometry & PUAE_VIDEO_NTSC || video_config_aspect == PUAE_VIDEO_NTSC)
+   if (     (video_config_geometry & PUAE_VIDEO_NTSC || video_config_aspect == PUAE_VIDEO_NTSC)
+         || (video_config_aspect == PUAE_VIDEO_NTSCAUTO && retroh_crop <= PUAE_VIDEO_HEIGHT_NTSC / ((video_config & PUAE_VIDEO_DOUBLELINE) && !retro_doublescan ? 1 : 2)))
       par = 28512.0f / 33173.0f; /* 43:50 */
    else if (video_config_geometry & PUAE_VIDEO_PAL || video_config_aspect == PUAE_VIDEO_PAL)
       par = 9600000.0f / 9221927.0f; /* 26:25 */
@@ -5695,11 +5736,10 @@ static void retro_config_kickstart(void)
       path_join(kickstart_ext, retro_system_directory, uae_kickstart_ext);
 
       /* Decide if CD32 ROM is combined based on filesize */
-      struct stat kickstart_st;
-      stat(kickstart, &kickstart_st);
+      const uint64_t ks_size = fsize(uae_kickstart);
 
       /* Verify extended ROM if external */
-      if (kickstart_st.st_size <= ROM_SIZE_512)
+      if (ks_size <= ROM_SIZE_512)
       {
          valid = path_is_valid(kickstart_ext);
 
@@ -5759,7 +5799,7 @@ static void retro_config_kickstart(void)
       {
          snprintf(flash_filename, sizeof(flash_filename), "%s.nvr", LIBRETRO_PUAE_PREFIX);
          /* CDTV suffix */
-         if (kickstart_st.st_size == ROM_SIZE_256)
+         if (ks_size == ROM_SIZE_256)
             snprintf(flash_filename, sizeof(flash_filename), "%s_cdtv.nvr", LIBRETRO_PUAE_PREFIX);
       }
       /* Per game */
@@ -5861,7 +5901,7 @@ static void retro_config_harddrives(void)
 
 #define KS_NUM 4
 
-static void whdload_kscopy(bool legacy)
+static void whdload_kscopy(void)
 {
    char ks_src[RETRO_PATH_MAX] = {0};
    char ks_dst[RETRO_PATH_MAX] = {0};
@@ -5883,8 +5923,6 @@ static void whdload_kscopy(bool legacy)
       ROM_SIZE_512
    };
 
-   struct stat ks_stat;
-
    for (x = 0; x < KS_NUM; x++)
    {
       bool valid        = false;
@@ -5893,14 +5931,8 @@ static void whdload_kscopy(bool legacy)
       snprintf(ks_src, sizeof(ks_src), "%s%s%s",
             retro_system_directory, DIR_SEP_STR, kickstart[x]);
 
-      /* Legacy HDF mode makes sure correctly named files
-       * are available for copying in place inside emulation */
-      if (legacy)
-         snprintf(ks_dst, sizeof(ks_dst), "%s%s%s",
-               retro_system_directory, DIR_SEP_STR, kickstart[x]);
-      else
-         snprintf(ks_dst, sizeof(ks_dst), "%s%sWHDLoad%sDevs%sKickstarts%s%s",
-               retro_save_directory, DIR_SEP_STR, DIR_SEP_STR, DIR_SEP_STR, DIR_SEP_STR, kickstart[x]);
+      snprintf(ks_dst, sizeof(ks_dst), "%s%sWHDLoad%sDevs%sKickstarts%s%s",
+            retro_save_directory, DIR_SEP_STR, DIR_SEP_STR, DIR_SEP_STR, DIR_SEP_STR, kickstart[x]);
 
       valid = path_is_valid(ks_src);
       if (!valid)
@@ -5940,12 +5972,12 @@ static void whdload_kscopy(bool legacy)
 
       if (valid && !path_is_valid(ks_dst))
       {
-         stat(ks_src, &ks_stat);
+         const uint64_t ks_src_size = fsize(ks_src);
 
          /* Allow size exception */
-         if (     ks_stat.st_size != ks_size[x]
-               && ks_stat.st_size - key_extra != ks_size[x])
-            log_cb(RETRO_LOG_INFO, "WHDLoad not installing Kickstart \"%s\" due to incorrect size, %d != %d.\n", path_basename(ks_src), ks_stat.st_size, ks_size[x]);
+         if (     ks_src_size != ks_size[x]
+               && ks_src_size - key_extra != ks_size[x])
+            log_cb(RETRO_LOG_INFO, "WHDLoad not installing Kickstart \"%s\" due to incorrect size, %d != %d.\n", path_basename(ks_src), ks_src_size, ks_size[x]);
          else if (fcopy(ks_src, ks_dst) < 0)
             log_cb(RETRO_LOG_INFO, "WHDLoad failed to install \"%s\" to \"%s\".\n", path_basename(ks_src), ks_dst);
          else
@@ -6021,9 +6053,8 @@ static void whdload_prefs_copy(void)
 static void whdload_quitkey(void)
 {
    int i;
-
    if (     opt_use_whdload_nowritecache
-         || string_is_empty(currprefs.mountconfig[0].ci.volname))
+         || string_is_empty(currprefs.mountconfig[0].ci.devname))
       return;
 
    log_cb(RETRO_LOG_INFO, "WHDLoad QuitKey triggered...\n");
@@ -6048,8 +6079,10 @@ static char* emu_config_string(const char *mode, int config)
       {
          case EMU_CONFIG_A500:      return "A500";
          case EMU_CONFIG_A500OG:    return "A500OG";
+         case EMU_CONFIG_A500ECS:   return "A500ECS";
          case EMU_CONFIG_A500PLUS:  return "A500PLUS";
          case EMU_CONFIG_A600:      return "A600";
+         case EMU_CONFIG_A600OG:    return "A600OG";
          case EMU_CONFIG_A1200:     return "A1200";
          case EMU_CONFIG_A1200OG:   return "A1200OG";
          case EMU_CONFIG_A2000:     return "A2000";
@@ -6067,8 +6100,10 @@ static char* emu_config_string(const char *mode, int config)
       {
          case EMU_CONFIG_A500:      return uae_kickstarts[A500_KS13_ROM].normal;
          case EMU_CONFIG_A500OG:    return uae_kickstarts[A500_KS13_ROM].normal;
+         case EMU_CONFIG_A500ECS:   return uae_kickstarts[A500_KS13_ROM].normal;
          case EMU_CONFIG_A500PLUS:  return uae_kickstarts[A500_KS204_ROM].normal;
          case EMU_CONFIG_A600:      return uae_kickstarts[A600_KS31_ROM].normal;
+         case EMU_CONFIG_A600OG:    return uae_kickstarts[A600_KS31_ROM].normal;
          case EMU_CONFIG_A1200:     return uae_kickstarts[A1200_KS31_ROM].normal;
          case EMU_CONFIG_A1200OG:   return uae_kickstarts[A1200_KS31_ROM].normal;
          case EMU_CONFIG_A2000:     return uae_kickstarts[A600_KS31_ROM].normal;
@@ -6097,8 +6132,10 @@ static int emu_config_int(const char *model)
 {
    if      (!strcmp(model, "A500"))      return EMU_CONFIG_A500;
    else if (!strcmp(model, "A500OG"))    return EMU_CONFIG_A500OG;
+   else if (!strcmp(model, "A500ECS"))   return EMU_CONFIG_A500ECS;
    else if (!strcmp(model, "A500PLUS"))  return EMU_CONFIG_A500PLUS;
    else if (!strcmp(model, "A600"))      return EMU_CONFIG_A600;
+   else if (!strcmp(model, "A600OG"))    return EMU_CONFIG_A600OG;
    else if (!strcmp(model, "A1200"))     return EMU_CONFIG_A1200;
    else if (!strcmp(model, "A1200OG"))   return EMU_CONFIG_A1200OG;
    else if (!strcmp(model, "A2000"))     return EMU_CONFIG_A2000;
@@ -6185,6 +6222,14 @@ static char* emu_config(int config)
          preset_opt.cs_compatible = CP_A500;
          break;
 
+      case EMU_CONFIG_A500ECS:
+         preset_opt.chipmem_size  = 2;
+         preset_opt.bogomem_size  = 0;
+         preset_opt.fastmem_size  = 0;
+         preset_opt.chipset       = 1;
+         preset_opt.cs_compatible = CP_A500;
+         break;
+
       case EMU_CONFIG_A500PLUS:
          preset_opt.chipmem_size  = 2;
          preset_opt.bogomem_size  = 0;
@@ -6197,6 +6242,14 @@ static char* emu_config(int config)
          preset_opt.chipmem_size  = 4;
          preset_opt.bogomem_size  = 0;
          preset_opt.fastmem_size  = 8;
+         preset_opt.chipset       = 3;
+         preset_opt.cs_compatible = CP_A600;
+         break;
+
+      case EMU_CONFIG_A600OG:
+         preset_opt.chipmem_size  = 4;
+         preset_opt.bogomem_size  = 0;
+         preset_opt.fastmem_size  = 0;
          preset_opt.chipset       = 3;
          preset_opt.cs_compatible = CP_A600;
          break;
@@ -6412,11 +6465,20 @@ static bool retro_create_config(void)
          FILE *zip_m3u;
          char zip_m3u_list[DC_MAX_SIZE][RETRO_PATH_MAX] = {0};
          char zip_m3u_path[RETRO_PATH_MAX] = {0};
-         snprintf(zip_m3u_path, sizeof(zip_m3u_path), "%s%s%s.m3u",
-               utf8_to_local_string_alloc(retro_temp_directory),
-               DIR_SEP_STR,
-               utf8_to_local_string_alloc(zip_basename));
          int zip_m3u_num = 0;
+
+         char *retro_temp_local   = utf8_to_local_string_alloc(retro_temp_directory);
+         char *zip_basename_local = utf8_to_local_string_alloc(zip_basename);
+
+         snprintf(zip_m3u_path, sizeof(zip_m3u_path), "%s%s%s.m3u",
+               retro_temp_local,
+               DIR_SEP_STR,
+               zip_basename_local);
+
+         free(retro_temp_local);
+         retro_temp_local = NULL;
+         free(zip_basename_local);
+         zip_basename_local = NULL;
 
          RDIR *zip_dir;
          zip_dir = retro_opendir(retro_temp_directory);
@@ -6428,11 +6490,7 @@ static bool retro_create_config(void)
             if (name[0] == '.' || strendswith(name, "m3u") || zip_mode > 1 || browsed_file[0] != '\0')
                continue;
 
-#ifdef USE_LIBRETRO_VFS
-            zip_lastfile = strdup(name);
-#else
             zip_lastfile = utf8_to_local_string_alloc(name);
-#endif
 
             /* Multi file mode, generate playlist */
             if (dc_get_image_type(zip_lastfile) == DC_IMAGE_TYPE_FLOPPY ||
@@ -6539,6 +6597,11 @@ static bool retro_create_config(void)
                log_cb(RETRO_LOG_INFO, "Found \"(A1200)\" in: \"%s\".\n", full_path);
                retro_config_preset("A1200");
             }
+            else if (strstr(full_path, "(A600OG)") || strstr(full_path, "(A600NF)"))
+            {
+               log_cb(RETRO_LOG_INFO, "Found \"(A600OG)\" or \"(A600NF)\" in: \"%s\".\n", full_path);
+               retro_config_preset("A600OG");
+            }
             else if (strstr(full_path, "(A600)"))
             {
                log_cb(RETRO_LOG_INFO, "Found \"(A600)\" in: \"%s\".\n", full_path);
@@ -6548,6 +6611,11 @@ static bool retro_create_config(void)
             {
                log_cb(RETRO_LOG_INFO, "Found \"(A500+)\" or \"(A500PLUS)\" in: \"%s\".\n", full_path);
                retro_config_preset("A500PLUS");
+            }
+            else if (strstr(full_path, "(A500ECS)"))
+            {
+               log_cb(RETRO_LOG_INFO, "Found \"(A500ECS)\" in: \"%s\".\n", full_path);
+               retro_config_preset("A500ECS");
             }
             else if (strstr(full_path, "(A500OG)") || strstr(full_path, "(512K)") || strstr(full_path, "(512KB)"))
             {
@@ -6659,7 +6727,7 @@ static bool retro_create_config(void)
                /* Manipulate WHDLoad.prefs */
                int WHDLoad_ConfigDelay = 0;
                int WHDLoad_SplashDelay = 0;
-               int WHDLoad_WriteDelay  = (opt_use_whdload == 2) ? 50 : 0;
+               int WHDLoad_WriteDelay  = 0;
 
                switch (opt_use_whdload_prefs)
                {
@@ -6690,7 +6758,7 @@ static bool retro_create_config(void)
                   if ((whdload_prefs_gz_fp = fopen(whdload_prefs_gz_path, "wb")))
                   {
                      /* Write GZ */
-                     fwrite(___whdload_WHDLoad_prefs_gz, ___whdload_WHDLoad_prefs_gz_len, 1, whdload_prefs_gz_fp);
+                     fwrite(whdload_WHDLoad_prefs_gz, whdload_WHDLoad_prefs_gz_len, 1, whdload_prefs_gz_fp);
                      fclose(whdload_prefs_gz_fp);
 
                      /* Extract GZ */
@@ -6782,205 +6850,118 @@ static bool retro_create_config(void)
                   }
                }
 
-               /* WHDLoad file mode */
-               if (opt_use_whdload == 1)
+               char whdload_path[RETRO_PATH_MAX];
+               path_join(whdload_path, retro_save_directory, "WHDLoad");
+
+               char whdload_c_path[RETRO_PATH_MAX];
+               path_join(whdload_c_path, retro_save_directory, "WHDLoad/C");
+
+               /* Verify WHDLoad */
+               if (!path_is_directory(whdload_path) || (path_is_directory(whdload_path) && !path_is_directory(whdload_c_path)))
                {
-                  char whdload_path[RETRO_PATH_MAX];
-                  path_join(whdload_path, retro_save_directory, "WHDLoad");
+                  log_cb(RETRO_LOG_INFO, "WHDLoad image directory \"%s\" not found, attempting to create...\n", whdload_path);
+                  path_mkdir(whdload_path);
 
-                  char whdload_c_path[RETRO_PATH_MAX];
-                  path_join(whdload_c_path, retro_save_directory, "WHDLoad/C");
+                  char whdload_files_zip_path[RETRO_PATH_MAX];
+                  path_join(whdload_files_zip_path, retro_save_directory, "WHDLoad_files.zip");
 
-                  /* Verify WHDLoad */
-                  if (!path_is_directory(whdload_path) || (path_is_directory(whdload_path) && !path_is_directory(whdload_c_path)))
+                  FILE *whdload_files_zip_fp;
+                  if ((whdload_files_zip_fp = fopen(whdload_files_zip_path, "wb")))
                   {
-                     log_cb(RETRO_LOG_INFO, "WHDLoad image directory \"%s\" not found, attempting to create...\n", whdload_path);
-                     path_mkdir(whdload_path);
+                     /* Write ZIP */
+                     fwrite(whdload_WHDLoad_files_zip, whdload_WHDLoad_files_zip_len, 1, whdload_files_zip_fp);
+                     fclose(whdload_files_zip_fp);
 
-                     char whdload_files_zip_path[RETRO_PATH_MAX];
-                     path_join(whdload_files_zip_path, retro_save_directory, "WHDLoad_files.zip");
-
-                     FILE *whdload_files_zip_fp;
-                     if ((whdload_files_zip_fp = fopen(whdload_files_zip_path, "wb")))
-                     {
-                        /* Write ZIP */
-                        fwrite(___whdload_WHDLoad_files_zip, ___whdload_WHDLoad_files_zip_len, 1, whdload_files_zip_fp);
-                        fclose(whdload_files_zip_fp);
-
-                        /* Extract ZIP */
-                        zip_uncompress(whdload_files_zip_path, whdload_path, NULL);
-                        retro_remove(whdload_files_zip_path);
-                     }
-
-                     if (!path_is_directory(whdload_c_path))
-                        log_cb(RETRO_LOG_ERROR, "Unable to create WHDLoad image directory: \"%s\".\n", whdload_path);
-                  }
-                  /* Attach directory */
-                  if (path_is_directory(whdload_path) && path_is_directory(whdload_c_path))
-                  {
-#ifdef WIN32
-                     tmp_str = string_replace_substring(whdload_path, strlen(whdload_path), "\\", strlen("\\"), "\\\\", strlen("\\\\"));
-#else
-                     tmp_str = strdup(whdload_path);
-#endif
-                     retro_config_append("filesystem2=rw,WHDLoad:WHDLoad:\"%s\",0\n", tmp_str);
-                     free(tmp_str);
-                     tmp_str = NULL;
-
-                     /* Check and copy Kickstarts */
-                     whdload_kscopy(false);
-
-                     /* Copy required files host-wise with file mode */
-                     if (path_is_valid(whdload_prefs_path))
-                        whdload_prefs_copy();
-
-                     /* Rename theme prefs if necessary */
-                     char whdload_theme_path[RETRO_PATH_MAX];
-                     path_join(whdload_theme_path, retro_save_directory, "WHDLoad/Devs/system-configuration");
-                     char whdload_theme_default_path[RETRO_PATH_MAX];
-                     path_join(whdload_theme_default_path, retro_save_directory, "WHDLoad/Devs/system-configuration-default");
-                     char whdload_theme_native_path[RETRO_PATH_MAX];
-                     path_join(whdload_theme_native_path, retro_save_directory, "WHDLoad/Devs/system-configuration-native");
-
-                     /* Default (black) */
-                     if (!opt_use_whdload_theme)
-                     {
-                        if (path_is_valid(whdload_theme_path) && path_is_valid(whdload_theme_default_path))
-                        {
-                           if (fcmp(whdload_theme_path, whdload_theme_default_path))
-                           {
-                              if (fcopy(whdload_theme_default_path, whdload_theme_path) < 0)
-                                 log_cb(RETRO_LOG_INFO, "WHDLoad failed to change theme to \"Default\".\n");
-                              else
-                                 log_cb(RETRO_LOG_INFO, "WHDLoad changed theme to \"Default\".\n");
-                           }
-                        }
-                        else if (!path_is_valid(whdload_theme_default_path) && !path_is_valid(whdload_theme_native_path))
-                           ; /* No-op fallback */
-                        else
-                           log_cb(RETRO_LOG_INFO, "WHDLoad theme \"Default\" not found. Delete \"WHDLoad\" directory to reinstall!\n");
-                     }
-                     /* Native (gray) */
-                     else
-                     {
-                        if (path_is_valid(whdload_theme_path) && path_is_valid(whdload_theme_native_path))
-                        {
-                           if (fcmp(whdload_theme_path, whdload_theme_native_path))
-                           {
-                              if (fcopy(whdload_theme_native_path, whdload_theme_path) < 0)
-                                 log_cb(RETRO_LOG_INFO, "WHDLoad failed to change theme to \"Native\".\n");
-                              else
-                                 log_cb(RETRO_LOG_INFO, "WHDLoad changed theme to \"Native\".\n");
-                           }
-                        }
-                        else
-                           log_cb(RETRO_LOG_INFO, "WHDLoad theme \"Native\" not found. Delete \"WHDLoad\" directory to reinstall!\n");
-                     }
+                     /* Extract ZIP */
+                     zip_uncompress(whdload_files_zip_path, whdload_path, NULL);
+                     retro_remove(whdload_files_zip_path);
                   }
 
-                  /* Verify WHDSaves */
-                  char whdsaves_path[RETRO_PATH_MAX];
-                  path_join(whdsaves_path, retro_save_directory, "WHDSaves");
-                  if (!path_is_directory(whdsaves_path))
-                     path_mkdir(whdsaves_path);
-                  /* Attach directory */
-                  if (path_is_directory(whdsaves_path))
-                  {
-#ifdef WIN32
-                     tmp_str = string_replace_substring(whdsaves_path, strlen(whdsaves_path), "\\", strlen("\\"), "\\\\", strlen("\\\\"));
-#else
-                     tmp_str = strdup(whdsaves_path);
-#endif
-                     retro_config_append("filesystem2=rw,WHDSaves:WHDSaves:\"%s\",0\n", tmp_str);
-                     free(tmp_str);
-                     tmp_str = NULL;
-                  }
-                  else
-                     log_cb(RETRO_LOG_ERROR, "Unable to create WHDSaves image directory: \"%s\".\n", whdsaves_path);
+                  if (!path_is_directory(whdload_c_path))
+                     log_cb(RETRO_LOG_ERROR, "Unable to create WHDLoad image directory: \"%s\".\n", whdload_path);
                }
-               /* WHDLoad HDF mode */
-               else if (opt_use_whdload == 2)
+               /* Attach directory */
+               if (path_is_directory(whdload_path) && path_is_directory(whdload_c_path))
                {
-                  char whdload_hdf_path[RETRO_PATH_MAX] = {0};
-                  path_join(whdload_hdf_path, retro_save_directory, "WHDLoad.hdf");
-
-                  /* Verify WHDLoad.hdf */
-                  if (!path_is_valid(whdload_hdf_path))
-                  {
-                     log_cb(RETRO_LOG_INFO, "WHDLoad image file \"%s\" not found, attempting to create...\n", whdload_hdf_path);
-
-                     char whdload_hdf_gz_path[RETRO_PATH_MAX];
-                     path_join(whdload_hdf_gz_path, retro_save_directory, "WHDLoad.hdf.gz");
-
-                     FILE *whdload_hdf_gz_fp;
-                     if ((whdload_hdf_gz_fp = fopen(whdload_hdf_gz_path, "wb")))
-                     {
-                        /* Write GZ */
-                        fwrite(___whdload_WHDLoad_hdf_gz, ___whdload_WHDLoad_hdf_gz_len, 1, whdload_hdf_gz_fp);
-                        fclose(whdload_hdf_gz_fp);
-
-                        /* Extract GZ */
-                        gz_uncompress(whdload_hdf_gz_path, whdload_hdf_path);
-                        retro_remove(whdload_hdf_gz_path);
-                     }
-                     else
-                        log_cb(RETRO_LOG_ERROR, "Unable to create WHDLoad image file: \"%s\".\n", whdload_hdf_path);
-                  }
-                  /* Attach HDF */
-                  if (path_is_valid(whdload_hdf_path))
-                  {
-                     tmp_str = string_replace_substring(whdload_hdf_path, strlen(whdload_hdf_path), "\\", strlen("\\"), "\\\\", strlen("\\\\"));
-                     retro_config_append("hardfile2=rw,WHDLoad:\"%s\",32,1,2,512,0,,uae0\n", tmp_str);
-                     free(tmp_str);
-                     tmp_str = NULL;
-                  }
-
-                  /* Verify WHDSaves.hdf */
-                  char whdsaves_hdf_path[RETRO_PATH_MAX] = {0};
-                  path_join(whdsaves_hdf_path, retro_save_directory, "WHDSaves.hdf");
-                  if (!path_is_valid(whdsaves_hdf_path))
-                  {
-                     log_cb(RETRO_LOG_INFO, "WHDSaves image file \"%s\" not found, attempting to create...\n", whdsaves_hdf_path);
-
-                     char whdsaves_hdf_gz_path[RETRO_PATH_MAX];
-                     path_join(whdsaves_hdf_gz_path, retro_save_directory, "WHDSaves.hdf.gz");
-
-                     FILE *whdsaves_hdf_gz_fp;
-                     if ((whdsaves_hdf_gz_fp = fopen(whdsaves_hdf_gz_path, "wb")))
-                     {
-                        /* Write GZ */
-                        fwrite(___whdload_WHDSaves_hdf_gz, ___whdload_WHDSaves_hdf_gz_len, 1, whdsaves_hdf_gz_fp);
-                        fclose(whdsaves_hdf_gz_fp);
-
-                        /* Extract GZ */
-                        gz_uncompress(whdsaves_hdf_gz_path, whdsaves_hdf_path);
-                        retro_remove(whdsaves_hdf_gz_path);
-                     }
-                     else
-                        log_cb(RETRO_LOG_ERROR, "Unable to create WHDSaves image file: \"%s\".\n", whdsaves_hdf_path);
-                  }
-                  /* Attach HDF */
-                  if (path_is_valid(whdsaves_hdf_path))
-                  {
-                     tmp_str = string_replace_substring(whdsaves_hdf_path, strlen(whdsaves_hdf_path), "\\", strlen("\\"), "\\\\", strlen("\\\\"));
-                     retro_config_append("hardfile2=rw,WHDSaves:\"%s\",32,1,2,512,0,,uae0\n", tmp_str);
-                     free(tmp_str);
-                     tmp_str = NULL;
-                  }
-
-                  /* Attach retro_system_directory as a read only hard drive for WHDLoad kickstarts/prefs/key */
 #ifdef WIN32
-                  tmp_str = string_replace_substring(retro_system_directory, strlen(retro_system_directory), "\\", strlen("\\"), "\\\\", strlen("\\\\"));
+                  tmp_str = string_replace_substring(whdload_path, strlen(whdload_path), "\\", strlen("\\"), "\\\\", strlen("\\\\"));
 #else
-                  tmp_str = strdup(retro_system_directory);
+                  tmp_str = strdup(whdload_path);
 #endif
-                  retro_config_append("filesystem2=ro,RASystem:RASystem:\"%s\",-128\n", tmp_str);
+                  retro_config_append("filesystem2=rw,WHDLoad:WHDLoad:\"%s\",0\n", tmp_str);
                   free(tmp_str);
                   tmp_str = NULL;
 
-                  /* Check for alternative KS namings */
-                  whdload_kscopy(true);
+                  /* Check and copy Kickstarts */
+                  whdload_kscopy();
+
+                  /* Copy required files host-wise with file mode */
+                  if (path_is_valid(whdload_prefs_path))
+                     whdload_prefs_copy();
+
+                  /* Rename theme prefs if necessary */
+                  char whdload_theme_path[RETRO_PATH_MAX];
+                  path_join(whdload_theme_path, retro_save_directory, "WHDLoad/Devs/system-configuration");
+                  char whdload_theme_default_path[RETRO_PATH_MAX];
+                  path_join(whdload_theme_default_path, retro_save_directory, "WHDLoad/Devs/system-configuration-default");
+                  char whdload_theme_native_path[RETRO_PATH_MAX];
+                  path_join(whdload_theme_native_path, retro_save_directory, "WHDLoad/Devs/system-configuration-native");
+
+                  /* Default (black) */
+                  if (!opt_use_whdload_theme)
+                  {
+                     if (path_is_valid(whdload_theme_path) && path_is_valid(whdload_theme_default_path))
+                     {
+                        if (fcmp(whdload_theme_path, whdload_theme_default_path))
+                        {
+                           if (fcopy(whdload_theme_default_path, whdload_theme_path) < 0)
+                              log_cb(RETRO_LOG_INFO, "WHDLoad failed to change theme to \"Default\".\n");
+                           else
+                              log_cb(RETRO_LOG_INFO, "WHDLoad changed theme to \"Default\".\n");
+                        }
+                     }
+                     else if (!path_is_valid(whdload_theme_default_path) && !path_is_valid(whdload_theme_native_path))
+                        ; /* No-op fallback */
+                     else
+                        log_cb(RETRO_LOG_INFO, "WHDLoad theme \"Default\" not found. Delete \"WHDLoad\" directory to reinstall!\n");
+                  }
+                  /* Native (gray) */
+                  else
+                  {
+                     if (path_is_valid(whdload_theme_path) && path_is_valid(whdload_theme_native_path))
+                     {
+                        if (fcmp(whdload_theme_path, whdload_theme_native_path))
+                        {
+                           if (fcopy(whdload_theme_native_path, whdload_theme_path) < 0)
+                              log_cb(RETRO_LOG_INFO, "WHDLoad failed to change theme to \"Native\".\n");
+                           else
+                              log_cb(RETRO_LOG_INFO, "WHDLoad changed theme to \"Native\".\n");
+                        }
+                     }
+                     else
+                        log_cb(RETRO_LOG_INFO, "WHDLoad theme \"Native\" not found. Delete \"WHDLoad\" directory to reinstall!\n");
+                  }
                }
+
+               /* Verify WHDSaves */
+               char whdsaves_path[RETRO_PATH_MAX];
+               path_join(whdsaves_path, retro_save_directory, "WHDSaves");
+               if (!path_is_directory(whdsaves_path))
+                  path_mkdir(whdsaves_path);
+               /* Attach directory */
+               if (path_is_directory(whdsaves_path))
+               {
+#ifdef WIN32
+                  tmp_str = string_replace_substring(whdsaves_path, strlen(whdsaves_path), "\\", strlen("\\"), "\\\\", strlen("\\\\"));
+#else
+                  tmp_str = strdup(whdsaves_path);
+#endif
+                  retro_config_append("filesystem2=rw,WHDSaves:WHDSaves:\"%s\",0\n", tmp_str);
+                  free(tmp_str);
+                  tmp_str = NULL;
+               }
+               else
+                  log_cb(RETRO_LOG_ERROR, "Unable to create WHDSaves image directory: \"%s\".\n", whdsaves_path);
             }
 
             /* Attach hard drive(s) */
@@ -7051,11 +7032,18 @@ static bool retro_create_config(void)
                         log_cb(RETRO_LOG_INFO, "Disk (%d) inserted in drive DF%d: \"%s\".\n", floppy + 1, floppy, dc->files[i]);
                         tmp_str = utf8_to_local_string_alloc(dc->files[i]);
                         retro_config_append("floppy%d=%s\n", floppy, tmp_str);
+                        /* By default only DF0: is enabled, so floppyXtype needs to be set on the extra drives */
+                        retro_config_append("floppy%dtype=%d\n", floppy, 0); /* 0 = DRV_35_DD */
+
+                        if (libretro_runloop_active)
+                        {
+                           changed_prefs.floppyslots[i].dfxtype = 0;
+                           strcpy(changed_prefs.floppyslots[i].df, tmp_str);
+                        }
+
                         free(tmp_str);
                         tmp_str = NULL;
 
-                        /* By default only DF0: is enabled, so floppyXtype needs to be set on the extra drives */
-                        retro_config_append("floppy%dtype=%d\n", floppy, 0); /* 0 = 3.5" DD */
                         floppy++;
                      }
                      else
@@ -7065,12 +7053,21 @@ static bool retro_create_config(void)
                      }
                   }
                }
+               else if (libretro_runloop_active)
+               {
+                  uint8_t i;
+                  for (i = 1; i < MAX_FLOPPY_DRIVES; i++)
+                  {
+                     changed_prefs.floppyslots[i].dfxtype = DRV_NONE;
+                     changed_prefs.floppyslots[i].df[0]   = 0;
+                  }
+               }
 
                if (m3u & (1 << DC_IMAGE_TYPE_CD))
                {
                   uint8_t i;
                   uint8_t drive = 0;
-                  /* Attach CD disk */
+                  /* Attach optical disc */
                   for (i = 0; i < dc->count && !drive; i++)
                   {
                      if (dc->types[i] != DC_IMAGE_TYPE_CD)
@@ -7334,11 +7331,29 @@ static bool retro_create_config(void)
    }
 
    /* Append content-specific config */
+   char content_path[RETRO_PATH_MAX];
+   tmp_str = utf8_to_local_string_alloc(info_path);
+   path_basedir(tmp_str);
+   strlcpy(content_path, tmp_str, sizeof(content_path));
+   free(tmp_str);
+
    tmp_str = utf8_to_local_string_alloc(full_path);
    path_remove_extension(tmp_str);
-   snprintf(configfile_path, sizeof(configfile_path), "%s%s%s%s",
-         retro_save_directory, DIR_SEP_STR, path_basename(tmp_str), ".uae");
-   if (path_is_valid(configfile_path))
+
+   /* First search content path, then 'saves' (path_basedir leaves ending slash) */
+   snprintf(configfile_path, sizeof(configfile_path), "%s%s%s",
+         content_path, path_basename(tmp_str), ".uae");
+
+   if (!path_is_valid(configfile_path))
+   {
+      tmp_str = utf8_to_local_string_alloc(full_path);
+      path_remove_extension(tmp_str);
+
+      snprintf(configfile_path, sizeof(configfile_path), "%s%s%s%s",
+            retro_save_directory, DIR_SEP_STR, path_basename(tmp_str), ".uae");
+   }
+
+   if (path_is_valid(configfile_path) && !string_is_equal(configfile_path, full_path))
    {
       log_cb(RETRO_LOG_INFO, "Appending content configuration: \"%s\".\n", configfile_path);
 
@@ -7392,8 +7407,7 @@ static bool retro_create_config(void)
    if (!real_ntsc && video_config & PUAE_VIDEO_NTSC)
       forced_video = RETRO_REGION_PAL;
 
-   if (tmp_str)
-      free(tmp_str);
+   free(tmp_str);
    tmp_str = NULL;
 
    return true;
@@ -7421,6 +7435,10 @@ static void retro_reset_hard(void)
    update_variables();
    retro_create_config();
    update_variables();
+
+   target_cfgfile_load(&currprefs, "", 0, 0);
+   if (inputdevice_finalized)
+      inputdevice_updateconfig(NULL, &currprefs);
 
    uae_reset(1, 0); /* hardreset, keyboardreset */
 }
@@ -8296,24 +8314,24 @@ static bool retro_update_av_info(void)
       change_timing = false;
 
    /* Ensure statusbar stays visible at the bottom */
-   opt_statusbar_position = opt_statusbar_position_old;
+   statusbar_position = statusbar_position_old;
 
    if (!change_timing)
       if (retroh < defaulth)
-         if (opt_statusbar_position >= 0 && (defaulth - retroh) >= opt_statusbar_position)
-            opt_statusbar_position = defaulth - retroh;
+         if (statusbar_position >= 0 && (defaulth - retroh) >= statusbar_position)
+            statusbar_position = defaulth - retroh;
 
    /* Aspect offset for crop mode */
-   opt_statusbar_position_offset = opt_statusbar_position_old - opt_statusbar_position;
+   statusbar_position_offset = statusbar_position_old - statusbar_position;
 
    /* Correction for "impossible" aspect mode */
    if (     crop_id == CROP_AUTO
          && video_config & PUAE_VIDEO_PAL
          && video_config_aspect == PUAE_VIDEO_NTSC)
-      opt_statusbar_position_offset += (PUAE_VIDEO_HEIGHT_PAL - PUAE_VIDEO_HEIGHT_NTSC) / ((video_config_geometry & PUAE_VIDEO_DOUBLELINE) ? 1 : 2);
+      statusbar_position_offset += (PUAE_VIDEO_HEIGHT_PAL - PUAE_VIDEO_HEIGHT_NTSC) / ((video_config_geometry & PUAE_VIDEO_DOUBLELINE) ? 1 : 2);
 
 #if 0
-   printf("statusbar:%3d old:%3d offset:%3d, defaulth:%d retroh:%d\n", opt_statusbar_position, opt_statusbar_position_old, opt_statusbar_position_offset, defaulth, retroh);
+   printf("statusbar:%3d old:%3d offset:%3d, defaulth:%d retroh:%d\n", statusbar_position, statusbar_position_old, statusbar_position_offset, defaulth, retroh);
 #endif
 
    /* Horizontal width hack forcing */
@@ -8500,19 +8518,19 @@ static bool retro_update_av_info(void)
       new_av_info.geometry.aspect_ratio = retro_get_aspect_ratio(retrow_crop, retroh_crop, false);
 
       /* Ensure statusbar stays visible at the bottom */
-      int statusbar_position_offset = retroh - retroh_crop - retroy_crop - opt_statusbar_position_offset;
-      if (opt_statusbar_position >= 0)
+      int position_offset = retroh - retroh_crop - retroy_crop - statusbar_position_offset;
+      if (statusbar_position >= 0)
       {
-         opt_statusbar_position = statusbar_position_offset;
+         statusbar_position = position_offset;
 
-         if (opt_statusbar_position < 0)
-            opt_statusbar_position = 0;
+         if (statusbar_position < 0)
+            statusbar_position = 0;
       }
-      else
-         opt_statusbar_position = -retroy_crop + 1;
+      else if (retroy_crop)
+         statusbar_position = -(retroy_crop - 1);
 
 #if 0
-      printf("ztatusbar:%3d old:%3d offset:%3d, defaulth:%d retroz:%d\n", opt_statusbar_position, opt_statusbar_position_old, opt_statusbar_position_offset, defaulth, retroh_crop);
+      printf("ztatusbar:%3d old:%3d offset:%3d, defaulth:%d retroh:%d retroy:%d\n", statusbar_position, statusbar_position_old, statusbar_position_offset, defaulth, retroh_crop, retroy_crop);
 #endif
    }
 
@@ -8704,6 +8722,8 @@ bool retro_load_game(const struct retro_game_info *info)
    {
       /* path_is_valid() requires raw path */
       strlcpy(full_path, info->path, sizeof(full_path));
+      /* Content-dir uae conf requires original path */
+      strlcpy(info_path, info->path, sizeof(info_path));
    }
 
    /* UAE config */
